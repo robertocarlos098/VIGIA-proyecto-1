@@ -400,7 +400,7 @@ const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,"http://x");
   const json=(code,obj)=>{res.writeHead(code,{"content-type":"application/json"});res.end(JSON.stringify(obj))};
   try{
-    if(url.pathname==="/health")return json(200,{ok:true,version:"400.11UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
+    if(url.pathname==="/health")return json(200,{ok:true,version:"400.06UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
 
     if(url.pathname==="/api/admin/estado"&&req.method==="GET"){
       const yo=sesion(req);
@@ -408,7 +408,7 @@ const server=http.createServer(async(req,res)=>{
       const usuarios=await sb("vigia_users","GET","?select=id,correo,rol,plan");
       const regs=await sb("vigia_records","GET","?select=collection");
       const porColeccion={};regs.forEach(r=>porColeccion[r.collection]=(porColeccion[r.collection]||0)+1);
-      return json(200,{ok:true,version:"400.11UI",usuarios:usuarios.length,
+      return json(200,{ok:true,version:"400.06UI",usuarios:usuarios.length,
         administradores:usuarios.filter(u=>esAdmin(u)).length,registros:porColeccion});
     }
     if(url.pathname==="/auth/providers"&&req.method==="GET")return json(200,{google:!!(GOOGLE_ID&&GOOGLE_SECRET),apple:false});
@@ -436,7 +436,7 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{"content-type":MIME[".html"]});return res.end(fs.readFileSync(path.join(base,"index.html")));
     }
     res.writeHead(200,{"content-type":MIME[path.extname(archivo)]||"application/octet-stream",
-      "cache-control":archivo.endsWith("index.html")||archivo.endsWith("sw.js")?"no-store, no-cache, must-revalidate":"public, max-age=86400"});
+      "cache-control":archivo.endsWith("index.html")||archivo.endsWith("sw.js")?"no-cache":"public, max-age=86400"});
     res.end(fs.readFileSync(archivo));
   }catch(e){json(500,{error:e.message})}
 });

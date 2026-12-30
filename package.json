@@ -1,6 +1,6 @@
 {
   "name": "vigia-mobile",
-  "version": "400.11",
+  "version": "400.06",
   "private": true,
   "engines": {
     "node": ">=18"
