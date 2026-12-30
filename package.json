@@ -1,6 +1,6 @@
 {
-  "name": "vigia-proyecto-1",
-  "version": "4.12.116",
+  "name": "vigia-mobile",
+  "version": "400.00",
   "private": true,
   "engines": {
     "node": ">=18"

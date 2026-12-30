@@ -22,7 +22,9 @@ const firmar=(u)=>{const p=Buffer.from(JSON.stringify({id:u.id,correo:u.correo,r
 function sesion(req){try{const t=(req.headers.authorization||"").replace("Bearer ","");const[p,f]=t.split(".");
   if(crypto.createHmac("sha256",SECRET).update(p).digest("base64url")!==f)return null;
   const u=JSON.parse(Buffer.from(p,"base64url").toString());return u.exp>Date.now()?u:null}catch{return null}}
-const pub=(u)=>({id:u.id,correo:u.correo,nombre:u.nombre||"",rol:u.rol||"usuario",plan:u.plan||"Gratis",token:firmar(u)});
+const esAdmin=(u)=>!!u&&(u.rol==="admin"||u.rol==="Administrador");
+const rolVisible=(r)=>(r==="admin"||r==="Administrador")?"Administrador":"Ingeniero";
+const pub=(u)=>({id:u.id,correo:u.correo,nombre:u.nombre||"",rol:rolVisible(u.rol),plan:(!u.plan||u.plan==="Gratis")?"Básico":u.plan,token:firmar(u)});
 
 function origenSeguro(valor){
   try{
@@ -145,6 +147,58 @@ async function googleCallback(req,res,url){
     return res.end(`<h1>No se pudo entrar con Google</h1><p>${String(e.message||e).replace(/[<>&]/g,"")}</p><p><a href="${origin}/">Volver a VIGIA</a></p>`);
   }
 }
+
+// --- Push real (Web Push sin dependencias): aviso de admin con la app cerrada
+const VAPID_PUB=process.env.VAPID_PUBLIC_KEY||"";
+const VAPID_PRIV=process.env.VAPID_PRIVATE_KEY||"";
+const VAPID_SUB=process.env.VAPID_SUBJECT||"mailto:admin@vigia.app";
+const b64u=(b)=>Buffer.from(b).toString("base64url");
+function vapidJWT(audiencia){
+  const cab=b64u(JSON.stringify({typ:"JWT",alg:"ES256"}));
+  const cue=b64u(JSON.stringify({aud:audiencia,exp:Math.floor(Date.now()/1000)+12*3600,sub:VAPID_SUB}));
+  const pub=Buffer.from(VAPID_PUB,"base64url");
+  const llave=crypto.createPrivateKey({key:{kty:"EC",crv:"P-256",
+    x:b64u(pub.subarray(1,33)),y:b64u(pub.subarray(33,65)),d:VAPID_PRIV},format:"jwk"});
+  const firma=crypto.sign("sha256",Buffer.from(cab+"."+cue),{key:llave,dsaEncoding:"ieee-p1363"});
+  return cab+"."+cue+"."+b64u(firma);
+}
+function cifrarPush(sub,datos){
+  const uaPub=Buffer.from(sub.keys.p256dh,"base64url");
+  const auth=Buffer.from(sub.keys.auth,"base64url");
+  const ecdh=crypto.createECDH("prime256v1"); ecdh.generateKeys();
+  const asPub=ecdh.getPublicKey(); const secreto=ecdh.computeSecret(uaPub);
+  const hkdf=(sal,ikm,info,len)=>crypto.hkdfSync("sha256",ikm,sal,info,len);
+  const ikm=Buffer.from(hkdf(auth,secreto,Buffer.concat([Buffer.from("WebPush: info\0"),uaPub,asPub]),32));
+  const sal=crypto.randomBytes(16);
+  const cek=Buffer.from(hkdf(sal,ikm,Buffer.from("Content-Encoding: aes128gcm\0"),16));
+  const nonce=Buffer.from(hkdf(sal,ikm,Buffer.from("Content-Encoding: nonce\0"),12));
+  const claro=Buffer.concat([Buffer.from(JSON.stringify(datos)),Buffer.from([2])]);
+  const cif=crypto.createCipheriv("aes-128-gcm",cek,nonce);
+  const cuerpo=Buffer.concat([cif.update(claro),cif.final(),cif.getAuthTag()]);
+  const cab=Buffer.alloc(21); sal.copy(cab,0); cab.writeUInt32BE(4096,16); cab[20]=asPub.length;
+  return Buffer.concat([cab,asPub,cuerpo]);
+}
+async function enviarPushAdmin(aviso){
+  if(!VAPID_PUB||!VAPID_PRIV)return;
+  try{
+    const filas=await sb("vigia_records","GET","?collection=eq.push&select=id,data");
+    for(const f of filas){
+      const d=f.data||{}; const sub=d.subscription;
+      if(!sub||!sub.endpoint||!sub.keys)continue;
+      const destino=aviso.destino||"todos";
+      if(destino!=="todos"&&destino!==f.id&&destino!==d.correo)continue;
+      try{
+        const r=await fetch(sub.endpoint,{method:"POST",headers:{
+          "content-type":"application/octet-stream","content-encoding":"aes128gcm",
+          ttl:"86400",urgency:"high",
+          authorization:"vapid t="+vapidJWT(new URL(sub.endpoint).origin)+", k="+VAPID_PUB},
+          body:cifrarPush(sub,{titulo:aviso.titulo||"VIGIA",mensaje:aviso.mensaje||"",url:"./"})});
+        if(r.status===404||r.status===410)
+          await sb("vigia_records","DELETE",`?collection=eq.push&id=eq.${encodeURIComponent(f.id)}`);
+      }catch(e){console.error("push",e.message)}
+    }
+  }catch(e){console.error("push admin",e.message)}
+}
 async function accion(req,action,args){
   const yo=sesion(req);
   if(action==="auth.register"||action==="auth.login"){
@@ -156,31 +210,57 @@ async function accion(req,action,args){
       const sal=crypto.randomBytes(16).toString("hex");
       const total=await sb("vigia_users","GET","?select=id");
       const nuevo={id:crypto.randomUUID(),correo,nombre:args.nombre||"",rol:total.length?"usuario":"admin",plan:"Gratis",sal,clave_hash:hash(sal,clave)};
-      await sb("vigia_users","POST","",nuevo);return pub(nuevo);
+      await sb("vigia_users","POST","",nuevo);
+      try{await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"cuentas",id:nuevo.id,owner_id:nuevo.id,data:{bloqueado:false,vence:new Date(Date.now()+30*864e5).toISOString(),prueba:true}})}catch(e){}
+      return pub(nuevo);
     }
     const u=filas[0];
     if(!u||hash(u.sal,clave)!==u.clave_hash)throw new Error("Correo o contraseña incorrectos.");
+    try{const c=(await sb("vigia_records","GET",`?collection=eq.cuentas&id=eq.${encodeURIComponent(u.id)}&select=data`))[0];
+      if(c&&c.data&&c.data.bloqueado)throw new Error("Tu cuenta está bloqueada. Contacta a administración.");}catch(e){if(/bloqueada/.test(e.message))throw e}
     return pub(u);
   }
   if(action==="cliente.ver"){
     const filas=await sb("vigia_records","GET",`?collection=eq.projects&id=eq.${encodeURIComponent(args.id||"")}&select=data`);
     const obra=filas[0]&&filas[0].data;
-    if(!obra||obra.clienteToken!==args.t)throw new Error("Link de cliente no válido.");
+    if(!obra||obra.clienteToken!==(args.token||args.t))throw new Error("Link de cliente no válido.");
     return{obra};
+  }
+  if(action==="recuperacion.solicitar"){
+    const correo=String(args.correo||"").trim().toLowerCase();
+    if(!correo)throw new Error("Escribe tu correo.");
+    const filas=await sb("vigia_users","GET",`?correo=eq.${encodeURIComponent(correo)}&select=id`);
+    const id=crypto.randomUUID();
+    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"recuperacion",id,owner_id:filas[0]?filas[0].id:correo,data:{id,correo,estado:"Pendiente",fecha:new Date().toISOString()}});
+    return{ok:true};
   }
   if(!yo)throw new Error("Sesión no válida. Inicia sesión otra vez.");
   if(action.startsWith("records.")){
     const col=String(args.collection||"");
     if(action==="records.list"){
-      const filas=await sb("vigia_records","GET",`?collection=eq.${encodeURIComponent(col)}&owner_id=eq.${yo.id}&select=id,data`);
-      return{records:filas.map(f=>({id:f.id,...f.data}))};
+      const compartida=col==="notificaciones"||(col==="recuperacion"&&esAdmin(yo));
+      const filtro=compartida?"":`&owner_id=eq.${encodeURIComponent(yo.id)}`;
+      const filas=await sb("vigia_records","GET",`?collection=eq.${encodeURIComponent(col)}${filtro}&select=id,data,owner_id`);
+      return{records:filas.map(f=>({id:f.id,value:f.data||{},owner_id:f.owner_id}))};
     }
     if(action==="records.create"){
+      if(col==="projects"&&!esAdmin(yo)){
+        const u=(await sb("vigia_users","GET",`?id=eq.${encodeURIComponent(yo.id)}&select=plan`))[0]||{};
+        const limites={"Básico":1,"Gratis":1,"Avanzado":5,"Profesional":5};
+        const limite=limites[u.plan];
+        if(limite){
+          const mias=await sb("vigia_records","GET",`?collection=eq.projects&owner_id=eq.${encodeURIComponent(yo.id)}&select=id`);
+          if(mias.length>=limite)throw new Error("Tu plan "+(u.plan||"Básico")+" permite "+limite+" obra(s). Eleva tu plan para crear otra.");
+        }
+      }
+      if(col==="notificaciones"&&!esAdmin(yo)&&args.value)args.value.destino=yo.correo;
       const id=(args.value&&args.value.id)||crypto.randomUUID();
       await sb("vigia_records","POST","?on_conflict=collection,id",{collection:col,id,owner_id:yo.id,data:{...args.value,id}});
+      if(col==="notificaciones")enviarPushAdmin({...args.value,id});
       return{id};
     }
     if(action==="records.replace"){
+      if(col==="notificaciones"&&!esAdmin(yo))throw new Error("Solo administración puede enviar avisos.");
       await sb("vigia_records","POST","?on_conflict=collection,id",{collection:col,id:args.id,owner_id:yo.id,data:args.value});
       return{id:args.id};
     }
@@ -197,28 +277,95 @@ async function accion(req,action,args){
     return{ok:true};
   }
   if(action==="auth.listUsers"){
-    if(yo.rol!=="admin")throw new Error("Solo el administrador puede ver usuarios.");
+    if(!esAdmin(yo))throw new Error("Solo el administrador puede ver usuarios.");
     const filas=await sb("vigia_users","GET","?select=id,correo,nombre,rol,plan");
-    return{users:filas};
+    const cuentas=await sb("vigia_records","GET","?collection=eq.cuentas&select=id,data").catch(()=>[]);
+    const mapa={};cuentas.forEach(c=>mapa[c.id]=c.data||{});
+    return filas.map(u=>({...u,rol:rolVisible(u.rol),plan:(!u.plan||u.plan==="Gratis")?"Básico":u.plan,bloqueado:!!(mapa[u.id]||{}).bloqueado,vence:(mapa[u.id]||{}).vence||null}));
   }
   if(action==="auth.setRole"){
-    if(yo.rol!=="admin")throw new Error("Solo el administrador puede cambiar roles.");
-    await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(args.id)}`,{rol:args.rol});return{ok:true};
+    if(!esAdmin(yo))throw new Error("Solo el administrador puede cambiar roles.");
+    const rol=(args.rol==="Administrador"||args.rol==="admin")?"admin":"usuario";
+    await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(args.id)}`,{rol});return{ok:true};
+  }
+  if(action==="auth.resetPassword"){
+    if(!esAdmin(yo))throw new Error("Solo el administrador puede restablecer claves.");
+    const correo=String(args.correo||"").trim().toLowerCase();
+    const filas=await sb("vigia_users","GET",`?correo=eq.${encodeURIComponent(correo)}&select=id`);
+    if(!filas.length)throw new Error("Ese correo no tiene cuenta.");
+    const temporal="Vigia-"+crypto.randomBytes(4).toString("hex");
+    const sal=crypto.randomBytes(16).toString("hex");
+    await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(filas[0].id)}`,{sal,clave_hash:hash(sal,temporal)});
+    return{temporal};
+  }
+  if(action==="auth.activateAdmin"){
+    const filas=await sb("vigia_users","GET",`?id=eq.${encodeURIComponent(yo.id)}&select=*`);
+    const u=filas[0];if(!u)throw new Error("Cuenta no encontrada.");
+    if(!esAdmin(u)&&!ADMIN_EMAILS.has(String(u.correo||"").toLowerCase()))throw new Error("Tu correo no está autorizado como administración en el servidor.");
+    if(!esAdmin(u)){await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(u.id)}`,{rol:"admin"});u.rol="admin";}
+    return pub(u);
   }
   if(action==="push.vapid")return{publicKey:process.env.VAPID_PUBLIC_KEY||""};
   if(action==="push.subscribe"){
-    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"push",id:yo.id,owner_id:yo.id,data:{subscription:args.subscription}});
+    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"push",id:yo.id,owner_id:yo.id,data:{subscription:args.subscription,correo:yo.correo}});
     return{ok:true};
   }
-  if(action==="planes.checkout")return{}; // conectar pasarela: devolver {url} de pago
-  if(action==="recuperacion.solicitar")return{ok:true};
+  if(action==="auth.adminCuenta"){
+    if(!esAdmin(yo))throw new Error("Solo el administrador puede gestionar cuentas.");
+    const id=String(args.id||"");if(!id)throw new Error("Falta el usuario.");
+    const actual=((await sb("vigia_records","GET",`?collection=eq.cuentas&id=eq.${encodeURIComponent(id)}&select=data`))[0]||{}).data||{};
+    if(args.accion==="bloquear")actual.bloqueado=!actual.bloqueado;
+    if(args.accion==="extender"){const base=actual.vence&&new Date(actual.vence)>new Date()?new Date(actual.vence):new Date();actual.vence=new Date(base.getTime()+30*864e5).toISOString();actual.prueba=false}
+    if(args.accion==="plan"&&["Básico","Avanzado","Superior"].includes(args.plan))
+      await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(id)}`,{plan:args.plan});
+    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"cuentas",id,owner_id:id,data:actual});
+    return{ok:true,...actual};
+  }
+  if(action==="planes.capture"){
+    const cid=process.env.PAYPAL_CLIENT_ID||"",csec=process.env.PAYPAL_CLIENT_SECRET||"";
+    if(!cid||!csec)throw new Error("La pasarela de pago todavía no está conectada en el servidor.");
+    const basePP=process.env.PAYPAL_ENV==="live"?"https://api-m.paypal.com":"https://api-m.sandbox.paypal.com";
+    const tok=await fetch(basePP+"/v1/oauth2/token",{method:"POST",headers:{authorization:"Basic "+Buffer.from(cid+":"+csec).toString("base64"),"content-type":"application/x-www-form-urlencoded"},body:"grant_type=client_credentials"}).then(r=>r.json());
+    if(!tok.access_token)throw new Error("PayPal rechazó las llaves del servidor.");
+    const cap=await fetch(basePP+"/v2/checkout/orders/"+encodeURIComponent(args.orderId||"")+"/capture",{method:"POST",headers:{authorization:"Bearer "+tok.access_token,"content-type":"application/json"}}).then(r=>r.json());
+    const unidad=(cap.purchase_units||[])[0]||{};const custom=String(unidad.custom_id||"");
+    const [uid,plan]=custom.split("|");
+    if(cap.status!=="COMPLETED"||uid!==yo.id||!["Avanzado","Superior","Profesional","Empresarial"].includes(plan))
+      throw new Error("El pago no se completó o no corresponde a tu cuenta.");
+    const planFinal=plan==="Profesional"?"Avanzado":plan==="Empresarial"?"Superior":plan;
+    await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(yo.id)}`,{plan:planFinal});
+    const pagoId="pago-"+cap.id;
+    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"pagos",id:pagoId,owner_id:yo.id,data:{id:pagoId,plan:planFinal,monto:Number(((unidad.payments||{}).captures||[{}])[0].amount?.value||0)*60,fecha:new Date().toISOString(),correo:yo.correo}});
+    const actual=((await sb("vigia_records","GET",`?collection=eq.cuentas&id=eq.${encodeURIComponent(yo.id)}&select=data`))[0]||{}).data||{};
+    actual.vence=new Date(Date.now()+30*864e5).toISOString();actual.prueba=false;actual.bloqueado=false;
+    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"cuentas",id:yo.id,owner_id:yo.id,data:actual});
+    return{plan:planFinal};
+  }
+  if(action==="planes.checkout"){
+    const plan=String(args.plan||"");
+    const precios={"Avanzado":"1500.00","Superior":"3000.00","Profesional":"1500.00","Empresarial":"3000.00"};
+    if(plan==="Básico"||plan==="Gratis"){
+      await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(yo.id)}`,{plan:"Básico"});
+      return{plan:"Básico"};
+    }
+    if(!precios[plan])throw new Error("Plan no válido.");
+    const cid=process.env.PAYPAL_CLIENT_ID||"",csec=process.env.PAYPAL_CLIENT_SECRET||"";
+    if(!cid||!csec)throw new Error("La pasarela de pago todavía no está conectada en el servidor: faltan PAYPAL_CLIENT_ID y PAYPAL_CLIENT_SECRET en Render.");
+    const basePP=process.env.PAYPAL_ENV==="live"?"https://api-m.paypal.com":"https://api-m.sandbox.paypal.com";
+    const tok=await fetch(basePP+"/v1/oauth2/token",{method:"POST",headers:{authorization:"Basic "+Buffer.from(cid+":"+csec).toString("base64"),"content-type":"application/x-www-form-urlencoded"},body:"grant_type=client_credentials"}).then(r=>r.json());
+    if(!tok.access_token)throw new Error("PayPal rechazó las llaves del servidor.");
+    const orden=await fetch(basePP+"/v2/checkout/orders",{method:"POST",headers:{authorization:"Bearer "+tok.access_token,"content-type":"application/json"},body:JSON.stringify({intent:"CAPTURE",purchase_units:[{amount:{currency_code:"USD",value:(Number(precios[plan])/60).toFixed(2)},custom_id:yo.id+"|"+plan,description:"VIGIA "+plan+" 30 dias"}],application_context:{return_url:(process.env.APP_ORIGIN||"https://vigia-proyecto-1.onrender.com")+"/",cancel_url:(process.env.APP_ORIGIN||"https://vigia-proyecto-1.onrender.com")+"/"}})}).then(r=>r.json());
+    const link=(orden.links||[]).find(l=>l.rel==="approve");
+    if(!link)throw new Error("PayPal no creó la orden de pago.");
+    return{url:link.href};
+  }
   throw new Error("Acción no disponible: "+action);
 }
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,"http://x");
   const json=(code,obj)=>{res.writeHead(code,{"content-type":"application/json"});res.end(JSON.stringify(obj))};
   try{
-    if(url.pathname==="/health")return json(200,{ok:true,supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET)});
+    if(url.pathname==="/health")return json(200,{ok:true,version:"4.12.128UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
     if(url.pathname==="/auth/providers"&&req.method==="GET")return json(200,{google:!!(GOOGLE_ID&&GOOGLE_SECRET),apple:false});
     if(url.pathname==="/auth/google"&&req.method==="GET")return googleInicio(req,res);
     if(url.pathname==="/auth/google/callback"&&req.method==="GET")return googleCallback(req,res,url);
@@ -232,7 +379,7 @@ const server=http.createServer(async(req,res)=>{
       const q=url.pathname.endsWith("buscar")
         ?`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=do&q=${encodeURIComponent(url.searchParams.get("q")||"")}`
         :`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${url.searchParams.get("lat")}&lon=${url.searchParams.get("lon")}`;
-      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/4.12.116UI"}});
+      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/4.12.118UI"}});
       const d=await r.json().catch(()=>null);
       if(Array.isArray(d))return json(200,d.map(x=>({lat:+x.lat,lon:+x.lon,direccion:x.display_name,nombre:(x.display_name||"").split(",")[0]})));
       return json(200,{direccion:d&&d.display_name||""});

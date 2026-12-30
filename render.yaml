@@ -2,7 +2,6 @@ services:
   - type: web
     name: vigia-proyecto-1
     runtime: node
-    plan: free
     buildCommand: ""
     startCommand: node 2-backend/server.js
     healthCheckPath: /health
@@ -12,6 +11,26 @@ services:
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: VIGIA_SECRET
-        generateValue: true
+        sync: false
+      - key: VIGIA_ADMIN_EMAILS
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        value: https://vigia-proyecto-1.onrender.com/auth/google/callback
+      - key: APP_ORIGIN
+        sync: false
       - key: VAPID_PUBLIC_KEY
         sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:admin@vigia.app
+      - key: PAYPAL_CLIENT_ID
+        sync: false
+      - key: PAYPAL_CLIENT_SECRET
+        sync: false
+      - key: PAYPAL_ENV
+        value: sandbox
