@@ -1,5 +1,5 @@
-/* VIGIA Mobile 400.05UI - service worker */
-const CACHE = "vigia-mobile-400.05UI";
+/* VIGIA Mobile 400.06UI - service worker */
+const CACHE = "vigia-mobile-400.06UI";
 const BASE = ["./", "manifest.json", "icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));

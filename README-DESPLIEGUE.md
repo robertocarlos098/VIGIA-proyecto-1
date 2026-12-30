@@ -1,4 +1,4 @@
-# VIGIA Mobile 400.05UI
+# VIGIA Mobile 400.06UI
 
 ## Estructura
 - `1-frontend/1-mobile/` app mobile (index.html, manifest.json, sw.js, icon-512.png)
@@ -30,7 +30,7 @@ Workers & Pages. La app queda servida desde 1-frontend/1-mobile.
 3. Push con app cerrada: el usuario activa "Notificaciones push" en Ajustes
    (la app debe estar instalada en iPhone) y el servidor envia el push al crear el aviso.
 
-## Conexion App <-> Admin (400.05UI)
+## Conexion App <-> Admin (400.06UI)
 1. Admin: https://vigia-sio1.onrender.com  App/backend mobile: https://vigia-proyecto-1.onrender.com
 2. Los dos servicios Render llevan EL MISMO Supabase: SUPABASE_URL y la llave secreta
    (SUPABASE_SERVICE_ROLE_KEY o SUPABASE_SECRET_KEY, el servidor acepta los dos nombres).
@@ -38,3 +38,19 @@ Workers & Pages. La app queda servida desde 1-frontend/1-mobile.
 4. Comprobar: /health en los dos. Debe decir supabase:true y admin:true.
 5. El admin puede llamar a /actions de este servidor: CORS ya permite vigia-sio1.
 6. Estado para admin (con sesion admin): GET /api/admin/estado
+
+## Lanzamiento 400.06UI
+1. GitHub: sube el contenido de este ZIP a la raiz del repo (sin carpeta extra).
+2. Render: Blueprint con render.yaml o servicio web manual. Build vacio,
+   Start `node 2-backend/server.js`, Health `/health`. Pon las variables de
+   render.yaml; APP_ORIGIN es tu dominio de Cloudflare.
+3. Cloudflare: `npx wrangler deploy` desde la raiz. Sirve la app y manda
+   /actions, GPS y Google al backend mobile; /api y /auth restantes al admin.
+4. Comprobar: /health dice version 400.06UI, supabase:true, push:true,
+   admin:true. En cada equipo (telefono, tablet, PC, Mac) activa el
+   interruptor azul de Notificaciones push una vez: cada equipo se registra
+   por separado y ya no se pisan entre si.
+5. Correcciones: obra archivada o eliminada ya no reaparece (la cola offline
+   sube antes de cargar y un guardado viejo no recrea la obra borrada);
+   Mi cuenta e Informacion limpias, administracion y motores siguen
+   trabajando por dentro y desde el admin.

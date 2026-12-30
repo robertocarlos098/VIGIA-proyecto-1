@@ -186,7 +186,7 @@ async function enviarPushAdmin(aviso){
       const d=f.data||{}; const sub=d.subscription;
       if(!sub||!sub.endpoint||!sub.keys)continue;
       const destino=aviso.destino||"todos";
-      if(destino!=="todos"&&destino!==f.id&&destino!==d.correo)continue;
+      if(destino!=="todos"&&destino!==f.id&&destino!==d.correo&&destino!==d.usuarioId)continue;
       try{
         const r=await fetch(sub.endpoint,{method:"POST",headers:{
           "content-type":"application/octet-stream","content-encoding":"aes128gcm",
@@ -261,12 +261,15 @@ async function accion(req,action,args){
     }
     if(action==="records.replace"){
       if(col==="notificaciones"&&!esAdmin(yo))throw new Error("Solo administración puede enviar avisos.");
-      await sb("vigia_records","POST","?on_conflict=collection,id",{collection:col,id:args.id,owner_id:yo.id,data:args.value});
+      const previo=(await sb("vigia_records","GET",`?collection=eq.${encodeURIComponent(col)}&id=eq.${encodeURIComponent(args.id)}&select=owner_id`))[0];
+      if(previo&&previo.owner_id!==yo.id&&!esAdmin(yo))throw new Error("Ese registro pertenece a otra cuenta.");
+      await sb("vigia_records","POST","?on_conflict=collection,id",{collection:col,id:args.id,owner_id:previo?previo.owner_id:yo.id,data:args.value});
       return{id:args.id};
     }
     if(action==="records.delete"){
-      await sb("vigia_records","DELETE",`?collection=eq.${encodeURIComponent(col)}&id=eq.${encodeURIComponent(args.id)}&owner_id=eq.${yo.id}`);
-      return{ok:true};
+      const filtro=esAdmin(yo)?"":`&owner_id=eq.${encodeURIComponent(yo.id)}`;
+      const borrados=await sb("vigia_records","DELETE",`?collection=eq.${encodeURIComponent(col)}&id=eq.${encodeURIComponent(args.id)}${filtro}`);
+      return{ok:true,borrados:Array.isArray(borrados)?borrados.length:0};
     }
   }
   if(action==="auth.changePassword"){
@@ -307,7 +310,17 @@ async function accion(req,action,args){
   }
   if(action==="push.vapid")return{publicKey:process.env.VAPID_PUBLIC_KEY||""};
   if(action==="push.subscribe"){
-    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"push",id:yo.id,owner_id:yo.id,data:{subscription:args.subscription,correo:yo.correo}});
+    const endpoint=String(args.subscription&&args.subscription.endpoint||"");
+    if(!endpoint)throw new Error("Falta la suscripción push de este equipo.");
+    const equipo=yo.id+"-"+crypto.createHash("sha256").update(endpoint).digest("hex").slice(0,16);
+    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"push",id:equipo,owner_id:yo.id,data:{subscription:args.subscription,correo:yo.correo,usuarioId:yo.id}});
+    return{ok:true,equipo};
+  }
+  if(action==="push.unsubscribe"){
+    const endpoint=String(args.endpoint||"");
+    const equipo=yo.id+"-"+crypto.createHash("sha256").update(endpoint).digest("hex").slice(0,16);
+    await sb("vigia_records","DELETE",`?collection=eq.push&id=eq.${encodeURIComponent(equipo)}&owner_id=eq.${encodeURIComponent(yo.id)}`);
+    await sb("vigia_records","DELETE",`?collection=eq.push&id=eq.${encodeURIComponent(yo.id)}&owner_id=eq.${encodeURIComponent(yo.id)}`).catch(()=>{});
     return{ok:true};
   }
   if(action==="auth.adminCuenta"){
@@ -387,7 +400,7 @@ const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,"http://x");
   const json=(code,obj)=>{res.writeHead(code,{"content-type":"application/json"});res.end(JSON.stringify(obj))};
   try{
-    if(url.pathname==="/health")return json(200,{ok:true,version:"400.05UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
+    if(url.pathname==="/health")return json(200,{ok:true,version:"400.06UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
 
     if(url.pathname==="/api/admin/estado"&&req.method==="GET"){
       const yo=sesion(req);
@@ -395,7 +408,7 @@ const server=http.createServer(async(req,res)=>{
       const usuarios=await sb("vigia_users","GET","?select=id,correo,rol,plan");
       const regs=await sb("vigia_records","GET","?select=collection");
       const porColeccion={};regs.forEach(r=>porColeccion[r.collection]=(porColeccion[r.collection]||0)+1);
-      return json(200,{ok:true,version:"400.05UI",usuarios:usuarios.length,
+      return json(200,{ok:true,version:"400.06UI",usuarios:usuarios.length,
         administradores:usuarios.filter(u=>esAdmin(u)).length,registros:porColeccion});
     }
     if(url.pathname==="/auth/providers"&&req.method==="GET")return json(200,{google:!!(GOOGLE_ID&&GOOGLE_SECRET),apple:false});
