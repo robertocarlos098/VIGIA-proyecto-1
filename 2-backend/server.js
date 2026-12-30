@@ -2,7 +2,7 @@
 const http=require("http"),fs=require("fs"),path=require("path"),crypto=require("crypto");
 const PORT=process.env.PORT||3000;
 const SB=(process.env.SUPABASE_URL||"").replace(/\/$/,"");
-const KEY=process.env.SUPABASE_SERVICE_ROLE_KEY||"";
+const KEY=process.env.SUPABASE_SERVICE_ROLE_KEY||process.env.SUPABASE_SECRET_KEY||"";
 const SECRET=process.env.VIGIA_SECRET||KEY||"vigia-dev-secret";
 const GOOGLE_ID=process.env.GOOGLE_CLIENT_ID||"";
 const GOOGLE_SECRET=process.env.GOOGLE_CLIENT_SECRET||"";
@@ -361,11 +361,43 @@ async function accion(req,action,args){
   }
   throw new Error("Acción no disponible: "+action);
 }
+
+// --- Conexion App <-> Admin: el admin vive en vigia-sio1.onrender.com.
+// Sin esto el navegador bloquea sus llamadas a este servidor.
+function corsAdmin(req,res){
+  const origen=String(req.headers.origin||"");
+  let ok=false;
+  try{const u=new URL(origen);
+    ok=u.protocol==="https:"&&(u.hostname==="vigia-sio1.onrender.com"||
+      u.hostname==="vigia-proyecto-1.onrender.com"||
+      u.hostname.endsWith(".pages.dev")||
+      (process.env.APP_ORIGIN&&u.origin===new URL(process.env.APP_ORIGIN).origin));
+  }catch{}
+  if(ok){
+    res.setHeader("access-control-allow-origin",origen);
+    res.setHeader("access-control-allow-methods","GET,POST,OPTIONS");
+    res.setHeader("access-control-allow-headers","content-type,authorization,x-vigia-app-origin");
+    res.setHeader("vary","Origin");
+  }
+  return ok;
+}
 const server=http.createServer(async(req,res)=>{
+  corsAdmin(req,res);
+  if(req.method==="OPTIONS"){res.writeHead(204);return res.end()}
   const url=new URL(req.url,"http://x");
   const json=(code,obj)=>{res.writeHead(code,{"content-type":"application/json"});res.end(JSON.stringify(obj))};
   try{
-    if(url.pathname==="/health")return json(200,{ok:true,version:"4.12.128UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
+    if(url.pathname==="/health")return json(200,{ok:true,version:"400.05UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
+
+    if(url.pathname==="/api/admin/estado"&&req.method==="GET"){
+      const yo=sesion(req);
+      if(!esAdmin(yo))return json(401,{error:"Solo administracion."});
+      const usuarios=await sb("vigia_users","GET","?select=id,correo,rol,plan");
+      const regs=await sb("vigia_records","GET","?select=collection");
+      const porColeccion={};regs.forEach(r=>porColeccion[r.collection]=(porColeccion[r.collection]||0)+1);
+      return json(200,{ok:true,version:"400.05UI",usuarios:usuarios.length,
+        administradores:usuarios.filter(u=>esAdmin(u)).length,registros:porColeccion});
+    }
     if(url.pathname==="/auth/providers"&&req.method==="GET")return json(200,{google:!!(GOOGLE_ID&&GOOGLE_SECRET),apple:false});
     if(url.pathname==="/auth/google"&&req.method==="GET")return googleInicio(req,res);
     if(url.pathname==="/auth/google/callback"&&req.method==="GET")return googleCallback(req,res,url);

@@ -12,6 +12,7 @@ export default {
     if (
       url.pathname === "/actions" ||
       url.pathname.startsWith("/api/gps/") ||
+      url.pathname === "/api/admin/estado" ||
       url.pathname === "/auth/providers" ||
       url.pathname === "/auth/google" ||
       url.pathname === "/auth/google/callback"

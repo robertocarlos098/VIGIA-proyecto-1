@@ -1,4 +1,4 @@
-# VIGIA Mobile 400.04UI
+# VIGIA Mobile 400.05UI
 
 ## Estructura
 - `1-frontend/1-mobile/` app mobile (index.html, manifest.json, sw.js, icon-512.png)
@@ -29,3 +29,12 @@ Workers & Pages. La app queda servida desde 1-frontend/1-mobile.
 2. La app lo lee cada 25 segundos y al volver a primer plano: campana con contador.
 3. Push con app cerrada: el usuario activa "Notificaciones push" en Ajustes
    (la app debe estar instalada en iPhone) y el servidor envia el push al crear el aviso.
+
+## Conexion App <-> Admin (400.05UI)
+1. Admin: https://vigia-sio1.onrender.com  App/backend mobile: https://vigia-proyecto-1.onrender.com
+2. Los dos servicios Render llevan EL MISMO Supabase: SUPABASE_URL y la llave secreta
+   (SUPABASE_SERVICE_ROLE_KEY o SUPABASE_SECRET_KEY, el servidor acepta los dos nombres).
+3. Los dos llevan el mismo VIGIA_SECRET y tu correo en VIGIA_ADMIN_EMAILS.
+4. Comprobar: /health en los dos. Debe decir supabase:true y admin:true.
+5. El admin puede llamar a /actions de este servidor: CORS ya permite vigia-sio1.
+6. Estado para admin (con sesion admin): GET /api/admin/estado
