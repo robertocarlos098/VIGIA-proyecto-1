@@ -1,7 +1,7 @@
 {
   "name": "VIGIA",
   "short_name": "VIGIA",
-  "start_url": "./index.html",
+  "start_url": "./index.html?v=400.11UI",
   "display": "standalone",
   "background_color": "#f2f2f7",
   "theme_color": "#111318",
