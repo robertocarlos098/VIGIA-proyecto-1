@@ -1,4 +1,4 @@
-// VIGIA 400.07UI - Motor GPS real del servidor.
+// VIGIA 400.10UI - Motor GPS real del servidor.
 // Busca calles, sectores y lugares de Republica Dominicana, ordena por
 // coincidencia de texto y cercania al punto del usuario, quita duplicados
 // y guarda cache corta para responder rapido. La UI lo llama primero y,
@@ -24,7 +24,7 @@ async function pedirJson(url) {
   try {
     const r = await fetch(url, {
       signal: control.signal,
-      headers: { "user-agent": "VIGIA-Mobile/400.07UI", "accept-language": "es" }
+      headers: { "user-agent": "VIGIA-Mobile/400.10UI", "accept-language": "es" }
     });
     if (!r.ok) throw new Error("GPS HTTP " + r.status);
     return await r.json();

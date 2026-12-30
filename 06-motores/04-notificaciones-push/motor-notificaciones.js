@@ -1,4 +1,4 @@
-// VIGIA 400.07UI - Motor de notificaciones real (Web Push sin dependencias).
+// VIGIA 400.10UI - Motor de notificaciones real (Web Push sin dependencias).
 // Avisa al telefono con la app cerrada cuando administracion crea una
 // notificacion. Las suscripciones viven en Supabase, coleccion "push".
 // Sin VAPID_PUBLIC_KEY y VAPID_PRIVATE_KEY en el servidor no envia nada

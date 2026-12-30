@@ -1,4 +1,4 @@
-# VIGIA Mobile 400.07UI - servicio mobile existente vigia-proyecto-1
+# VIGIA Mobile 400.10UI - servicio mobile existente vigia-proyecto-1
 services:
   - type: web
     name: vigia-proyecto-1

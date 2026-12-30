@@ -1,4 +1,4 @@
-// VIGIA Mobile 400.07UI en Cloudflare (03-api).
+// VIGIA Mobile 400.10UI en Cloudflare (03-api).
 // /actions, GPS, motores y Google van al backend movil nuevo.
 // El resto de /api y /auth sigue yendo al admin existente.
 const BACKEND_MOVIL = "https://vigia-proyecto-1.onrender.com";

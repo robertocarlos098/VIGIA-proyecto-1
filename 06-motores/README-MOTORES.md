@@ -1,6 +1,6 @@
 # 06-motores
 
-Registro de motores de VIGIA 400.07UI. No se duplico codigo: cada motor queda donde trabaja y aqui se dice su carpeta, su archivo y su ruta.
+Registro de motores de VIGIA 400.10UI. No se duplico codigo: cada motor queda donde trabaja y aqui se dice su carpeta, su archivo y su ruta.
 
 | Motor | Carpeta | Donde trabaja el codigo | Ruta o uso |
 | --- | --- | --- | --- |

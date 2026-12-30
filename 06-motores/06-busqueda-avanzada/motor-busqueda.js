@@ -1,4 +1,4 @@
-// VIGIA 400.07UI - Motor de busqueda avanzada.
+// VIGIA 400.10UI - Motor de busqueda avanzada.
 // Normaliza acentos, entiende abreviaturas de calles, puntua por palabras,
 // prefijos y errores pequenos de escritura, y mide cercania al punto actual.
 function normalizar(texto) {
