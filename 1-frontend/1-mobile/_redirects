@@ -1,0 +1,3 @@
+/actions https://vigia-sio1.onrender.com/actions 200
+/api/* https://vigia-sio1.onrender.com/api/:splat 200
+/auth/* https://vigia-sio1.onrender.com/auth/:splat 200

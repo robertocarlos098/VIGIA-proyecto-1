@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: vigia-proyecto-1
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node 2-backend/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: VIGIA_SECRET
+        generateValue: true
+      - key: VAPID_PUBLIC_KEY
+        sync: false
