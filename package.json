@@ -1,11 +1,11 @@
 {
   "name": "vigia-mobile",
-  "version": "400.06",
+  "version": "400.07",
   "private": true,
   "engines": {
     "node": ">=18"
   },
   "scripts": {
-    "start": "node 2-backend/server.js"
+    "start": "node 02-backend/server.js"
   }
 }

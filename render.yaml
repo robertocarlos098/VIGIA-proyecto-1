@@ -1,9 +1,10 @@
+# VIGIA Mobile 400.07UI - servicio mobile existente vigia-proyecto-1
 services:
   - type: web
     name: vigia-proyecto-1
     runtime: node
     buildCommand: ""
-    startCommand: node 2-backend/server.js
+    startCommand: node 02-backend/server.js
     healthCheckPath: /health
     envVars:
       - key: SUPABASE_URL

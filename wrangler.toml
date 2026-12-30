@@ -1,7 +1,7 @@
 name = "vigia-mobile"
-main = "worker.js"
+main = "03-api/worker.js"
 compatibility_date = "2026-01-01"
 
 [assets]
-directory = "./1-frontend/1-mobile"
+directory = "./01-frontend/01-mobile"
 binding = "ASSETS"
