@@ -16,6 +16,19 @@ async function sb(tabla,metodo,query,cuerpo){
   if(!r.ok)throw new Error((d&&d.message)||("Supabase HTTP "+r.status));
   return d;
 }
+let cacheMensajesAdmin={t:0,datos:[]};
+async function mensajesDelAdmin(){
+  if(Date.now()-cacheMensajesAdmin.t<15000)return cacheMensajesAdmin.datos;
+  try{
+    const ctrl=new AbortController();const reloj=setTimeout(()=>ctrl.abort(),8000);
+    const r=await fetch("https://vigia-sio1.onrender.com/api/mensajes",{headers:{accept:"application/json"},signal:ctrl.signal});
+    clearTimeout(reloj);
+    const j=await r.json().catch(()=>null);
+    const lista=(j&&Array.isArray(j.mensajes))?j.mensajes:[];
+    cacheMensajesAdmin={t:Date.now(),datos:lista.map(m=>({id:String(m.id),value:{...m,destinatario:m.destinatario||"todos",texto:m.texto||m.mensaje||""}}))};
+  }catch(e){cacheMensajesAdmin.t=Date.now()}
+  return cacheMensajesAdmin.datos;
+}
 const hash=(sal,clave)=>crypto.scryptSync(clave,sal,64).toString("hex");
 const firmar=(u)=>{const p=Buffer.from(JSON.stringify({id:u.id,correo:u.correo,rol:u.rol,exp:Date.now()+30*864e5})).toString("base64url");
   return p+"."+crypto.createHmac("sha256",SECRET).update(p).digest("base64url")};
@@ -241,10 +254,15 @@ async function accion(req,action,args){
   if(action.startsWith("records.")){
     const col=String(args.collection||"");
     if(action==="records.list"){
-      const compartida=col==="notificaciones"||(col==="recuperacion"&&esAdmin(yo));
+      const compartida=col==="notificaciones"||col==="nexgile_mensajes"||col==="nexgile_anuncios"||(col==="recuperacion"&&esAdmin(yo));
       const filtro=compartida?"":`&owner_id=eq.${encodeURIComponent(yo.id)}`;
       const filas=await sb("vigia_records","GET",`?collection=eq.${encodeURIComponent(col)}${filtro}&select=id,data,owner_id`);
-      return{records:filas.map(f=>({id:f.id,value:f.data||{},owner_id:f.owner_id}))};
+      const registros=filas.map(f=>({id:f.id,value:f.data||{},owner_id:f.owner_id}));
+      if(col==="nexgile_mensajes"){
+        const vistos=new Set(registros.map(r=>String(r.id)));
+        for(const m of await mensajesDelAdmin())if(!vistos.has(String(m.id)))registros.push(m);
+      }
+      return{records:registros};
     }
     if(action==="records.create"){
       if(col==="projects"&&!esAdmin(yo)){
@@ -257,8 +275,9 @@ async function accion(req,action,args){
         }
       }
       if(col==="notificaciones"&&!esAdmin(yo)&&args.value)args.value.destino=yo.correo;
-      const id=(args.value&&args.value.id)||crypto.randomUUID();
+      const id=(args.value&&args.value.id&&!/^(tmp|seed)-/.test(args.value.id))?args.value.id:crypto.randomUUID();
       await sb("vigia_records","POST","?on_conflict=collection,id",{collection:col,id,owner_id:yo.id,data:{...args.value,id}});
+      if(col==="projects")await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"nexgile_projects",id,owner_id:yo.id,data:{...args.value,id,ownerId:yo.id}}).catch(()=>{});
       if(col==="notificaciones")enviarPushAdmin({...args.value,id});
       return{id};
     }
@@ -267,11 +286,13 @@ async function accion(req,action,args){
       const previo=(await sb("vigia_records","GET",`?collection=eq.${encodeURIComponent(col)}&id=eq.${encodeURIComponent(args.id)}&select=owner_id`))[0];
       if(previo&&previo.owner_id!==yo.id&&!esAdmin(yo))throw new Error("Ese registro pertenece a otra cuenta.");
       await sb("vigia_records","POST","?on_conflict=collection,id",{collection:col,id:args.id,owner_id:previo?previo.owner_id:yo.id,data:args.value});
+      if(col==="projects")await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"nexgile_projects",id:args.id,owner_id:previo?previo.owner_id:yo.id,data:{...args.value,id:args.id}}).catch(()=>{});
       return{id:args.id};
     }
     if(action==="records.delete"){
       const filtro=esAdmin(yo)?"":`&owner_id=eq.${encodeURIComponent(yo.id)}`;
       const borrados=await sb("vigia_records","DELETE",`?collection=eq.${encodeURIComponent(col)}&id=eq.${encodeURIComponent(args.id)}${filtro}`);
+      if(col==="projects")await sb("vigia_records","DELETE",`?collection=eq.nexgile_projects&id=eq.${encodeURIComponent(args.id)}${filtro}`).catch(()=>{});
       return{ok:true,borrados:Array.isArray(borrados)?borrados.length:0};
     }
   }
@@ -397,13 +418,22 @@ function corsAdmin(req,res){
   }
   return ok;
 }
+const cacheEstaticos=new Map();
+function leerEstatico(archivo){
+  const mtime=fs.statSync(archivo).mtimeMs;
+  const guardado=cacheEstaticos.get(archivo);
+  if(guardado&&guardado.mtime===mtime)return guardado.datos;
+  const datos=fs.readFileSync(archivo);
+  cacheEstaticos.set(archivo,{mtime,datos});
+  return datos;
+}
 const server=http.createServer(async(req,res)=>{
   corsAdmin(req,res);
   if(req.method==="OPTIONS"){res.writeHead(204);return res.end()}
   const url=new URL(req.url,"http://x");
   const json=(code,obj)=>{res.writeHead(code,{"content-type":"application/json"});res.end(JSON.stringify(obj))};
   try{
-    if(url.pathname==="/health")return json(200,{ok:true,version:"400.27UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
+    if(url.pathname==="/health")return json(200,{ok:true,version:"400.28UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
 
     if(url.pathname==="/api/admin/estado"&&req.method==="GET"){
       const yo=sesion(req);
@@ -411,8 +441,18 @@ const server=http.createServer(async(req,res)=>{
       const usuarios=await sb("vigia_users","GET","?select=id,correo,rol,plan");
       const regs=await sb("vigia_records","GET","?select=collection");
       const porColeccion={};regs.forEach(r=>porColeccion[r.collection]=(porColeccion[r.collection]||0)+1);
-      return json(200,{ok:true,version:"400.27UI",usuarios:usuarios.length,
+      return json(200,{ok:true,version:"400.28UI",usuarios:usuarios.length,
         administradores:usuarios.filter(u=>esAdmin(u)).length,registros:porColeccion});
+    }
+    if(url.pathname==="/api/comunicacion"&&req.method==="GET"){
+      const mensajes=await mensajesDelAdmin();
+      return json(200,{ok:true,version:"400.28UI",supabase:!!(SB&&KEY),
+        admin:"https://vigia-sio1.onrender.com/admin",
+        cliente:"https://vigia-sio1.onrender.com/cliente",
+        movil:"https://vigia-proyecto-1.onrender.com/",
+        mensajesDelAdmin:mensajes.length,
+        titulos:mensajes.map(m=>m.value.titulo||"Sin titulo"),
+        usuariosSimultaneos:100});
     }
     if(url.pathname==="/auth/providers"&&req.method==="GET")return json(200,{google:!!(GOOGLE_ID&&GOOGLE_SECRET),apple:false});
     if(url.pathname==="/auth/google"&&req.method==="GET")return googleInicio(req,res);
@@ -427,7 +467,7 @@ const server=http.createServer(async(req,res)=>{
       const q=url.pathname.endsWith("buscar")
         ?`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=do&q=${encodeURIComponent(url.searchParams.get("q")||"")}`
         :`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${url.searchParams.get("lat")}&lon=${url.searchParams.get("lon")}`;
-      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/400.27UI"}});
+      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/400.28UI"}});
       const d=await r.json().catch(()=>null);
       if(Array.isArray(d))return json(200,d.map(x=>({lat:+x.lat,lon:+x.lon,direccion:x.display_name,nombre:(x.display_name||"").split(",")[0]})));
       return json(200,{direccion:d&&d.display_name||""});
@@ -436,11 +476,12 @@ const server=http.createServer(async(req,res)=>{
     const base=path.join(__dirname,"..","01-frontend","publica");
     const archivo=path.join(base,path.normalize(ruta));
     if(!archivo.startsWith(base)||!fs.existsSync(archivo)||fs.statSync(archivo).isDirectory()){
-      res.writeHead(200,{"content-type":MIME[".html"]});return res.end(fs.readFileSync(path.join(base,"index.html")));
+      res.writeHead(200,{"content-type":MIME[".html"]});return res.end(leerEstatico(path.join(base,"index.html")));
     }
     res.writeHead(200,{"content-type":MIME[path.extname(archivo)]||"application/octet-stream",
       "cache-control":archivo.endsWith("index.html")||archivo.endsWith("sw.js")?"no-store, no-cache, must-revalidate":"public, max-age=86400"});
-    res.end(fs.readFileSync(archivo));
+    res.end(leerEstatico(archivo));
   }catch(e){json(500,{error:e.message})}
 });
+server.keepAliveTimeout=65000;server.headersTimeout=66000;server.maxConnections=500;
 server.listen(PORT,()=>console.log("VIGIA Mobile en puerto",PORT));
