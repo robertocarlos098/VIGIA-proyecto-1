@@ -1,6 +1,6 @@
 # VIGIA - Control legal de obra
 
-Version 400.24UI, reorganizada sin eliminar ni duplicar funcionalidad.
+Version 400.25UI, reorganizada sin eliminar ni duplicar funcionalidad.
 
 ## Estructura
 - `01-frontend/publica/` - Area publica/clientes: tu index.html intacto + manifest, sw.js e icono
@@ -27,4 +27,4 @@ reintenta contra el respaldo, para no duplicar un pago ni un guardado.
 1. New > Blueprint y elige el repo (lee render.yaml), o New > Web Service manual:
    Build Command vacio y Start Command `node 02-backend/server.js`.
 2. En Environment deja ADMIN_API_URL apuntando a tu admin actual.
-3. Deploy y abre /health: debe responder {"ok":true,...400.24UI}.
+3. Deploy y abre /health: debe responder {"ok":true,...400.25UI}.
