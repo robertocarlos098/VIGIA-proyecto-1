@@ -36,7 +36,7 @@ function sesion(req){try{const t=(req.headers.authorization||"").replace("Bearer
   if(crypto.createHmac("sha256",SECRET).update(p).digest("base64url")!==f)return null;
   const u=JSON.parse(Buffer.from(p,"base64url").toString());return u.exp>Date.now()?u:null}catch{return null}}
 const esAdmin=(u)=>!!u&&(u.rol==="admin"||u.rol==="Administrador");
-const rolVisible=(r)=>(r==="admin"||r==="Administrador")?"Administrador":"Ingeniero";
+const rolVisible=(r)=>"Ingeniero";
 const pub=(u)=>({id:u.id,correo:u.correo,nombre:u.nombre||"",rol:rolVisible(u.rol),plan:(!u.plan||u.plan==="Gratis")?"Básico":u.plan,token:firmar(u)});
 
 function origenSeguro(valor){
@@ -282,7 +282,7 @@ async function accion(req,action,args){
       return{id};
     }
     if(action==="records.replace"){
-      if(col==="notificaciones"&&!esAdmin(yo))throw new Error("Solo administración puede enviar avisos.");
+      if(col==="notificaciones"&&!esAdmin(yo))throw new Error("No tienes permiso para enviar avisos.");
       const previo=(await sb("vigia_records","GET",`?collection=eq.${encodeURIComponent(col)}&id=eq.${encodeURIComponent(args.id)}&select=owner_id`))[0];
       if(previo&&previo.owner_id!==yo.id&&!esAdmin(yo))throw new Error("Ese registro pertenece a otra cuenta.");
       await sb("vigia_records","POST","?on_conflict=collection,id",{collection:col,id:args.id,owner_id:previo?previo.owner_id:yo.id,data:args.value});
@@ -303,35 +303,6 @@ async function accion(req,action,args){
     await sb("vigia_users","PATCH",`?id=eq.${yo.id}`,{sal,clave_hash:hash(sal,String(args.nueva||""))});
     return{ok:true};
   }
-  if(action==="auth.listUsers"){
-    if(!esAdmin(yo))throw new Error("Solo el administrador puede ver usuarios.");
-    const filas=await sb("vigia_users","GET","?select=id,correo,nombre,rol,plan");
-    const cuentas=await sb("vigia_records","GET","?collection=eq.cuentas&select=id,data").catch(()=>[]);
-    const mapa={};cuentas.forEach(c=>mapa[c.id]=c.data||{});
-    return filas.map(u=>({...u,rol:rolVisible(u.rol),plan:(!u.plan||u.plan==="Gratis")?"Básico":u.plan,bloqueado:!!(mapa[u.id]||{}).bloqueado,vence:(mapa[u.id]||{}).vence||null}));
-  }
-  if(action==="auth.setRole"){
-    if(!esAdmin(yo))throw new Error("Solo el administrador puede cambiar roles.");
-    const rol=(args.rol==="Administrador"||args.rol==="admin")?"admin":"usuario";
-    await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(args.id)}`,{rol});return{ok:true};
-  }
-  if(action==="auth.resetPassword"){
-    if(!esAdmin(yo))throw new Error("Solo el administrador puede restablecer claves.");
-    const correo=String(args.correo||"").trim().toLowerCase();
-    const filas=await sb("vigia_users","GET",`?correo=eq.${encodeURIComponent(correo)}&select=id`);
-    if(!filas.length)throw new Error("Ese correo no tiene cuenta.");
-    const temporal="Vigia-"+crypto.randomBytes(4).toString("hex");
-    const sal=crypto.randomBytes(16).toString("hex");
-    await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(filas[0].id)}`,{sal,clave_hash:hash(sal,temporal)});
-    return{temporal};
-  }
-  if(action==="auth.activateAdmin"){
-    const filas=await sb("vigia_users","GET",`?id=eq.${encodeURIComponent(yo.id)}&select=*`);
-    const u=filas[0];if(!u)throw new Error("Cuenta no encontrada.");
-    if(!esAdmin(u)&&!ADMIN_EMAILS.has(String(u.correo||"").toLowerCase()))throw new Error("Tu correo no está autorizado como administración en el servidor.");
-    if(!esAdmin(u)){await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(u.id)}`,{rol:"admin"});u.rol="admin";}
-    return pub(u);
-  }
   if(action==="push.vapid")return{publicKey:process.env.VAPID_PUBLIC_KEY||""};
   if(action==="push.subscribe"){
     const endpoint=String(args.subscription&&args.subscription.endpoint||"");
@@ -346,17 +317,6 @@ async function accion(req,action,args){
     await sb("vigia_records","DELETE",`?collection=eq.push&id=eq.${encodeURIComponent(equipo)}&owner_id=eq.${encodeURIComponent(yo.id)}`);
     await sb("vigia_records","DELETE",`?collection=eq.push&id=eq.${encodeURIComponent(yo.id)}&owner_id=eq.${encodeURIComponent(yo.id)}`).catch(()=>{});
     return{ok:true};
-  }
-  if(action==="auth.adminCuenta"){
-    if(!esAdmin(yo))throw new Error("Solo el administrador puede gestionar cuentas.");
-    const id=String(args.id||"");if(!id)throw new Error("Falta el usuario.");
-    const actual=((await sb("vigia_records","GET",`?collection=eq.cuentas&id=eq.${encodeURIComponent(id)}&select=data`))[0]||{}).data||{};
-    if(args.accion==="bloquear")actual.bloqueado=!actual.bloqueado;
-    if(args.accion==="extender"){const base=actual.vence&&new Date(actual.vence)>new Date()?new Date(actual.vence):new Date();actual.vence=new Date(base.getTime()+30*864e5).toISOString();actual.prueba=false}
-    if(args.accion==="plan"&&["Básico","Avanzado","Superior"].includes(args.plan))
-      await sb("vigia_users","PATCH",`?id=eq.${encodeURIComponent(id)}`,{plan:args.plan});
-    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"cuentas",id,owner_id:id,data:actual});
-    return{ok:true,...actual};
   }
   if(action==="planes.capture"){
     const cid=process.env.PAYPAL_CLIENT_ID||"",csec=process.env.PAYPAL_CLIENT_SECRET||"";
@@ -433,7 +393,7 @@ const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,"http://x");
   const json=(code,obj)=>{res.writeHead(code,{"content-type":"application/json"});res.end(JSON.stringify(obj))};
   try{
-    if(url.pathname==="/health")return json(200,{ok:true,version:"400.28UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
+    if(url.pathname==="/health")return json(200,{ok:true,version:"400.30UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
 
     if(url.pathname==="/api/admin/estado"&&req.method==="GET"){
       const yo=sesion(req);
@@ -441,13 +401,12 @@ const server=http.createServer(async(req,res)=>{
       const usuarios=await sb("vigia_users","GET","?select=id,correo,rol,plan");
       const regs=await sb("vigia_records","GET","?select=collection");
       const porColeccion={};regs.forEach(r=>porColeccion[r.collection]=(porColeccion[r.collection]||0)+1);
-      return json(200,{ok:true,version:"400.28UI",usuarios:usuarios.length,
+      return json(200,{ok:true,version:"400.30UI",usuarios:usuarios.length,
         administradores:usuarios.filter(u=>esAdmin(u)).length,registros:porColeccion});
     }
     if(url.pathname==="/api/comunicacion"&&req.method==="GET"){
       const mensajes=await mensajesDelAdmin();
-      return json(200,{ok:true,version:"400.28UI",supabase:!!(SB&&KEY),
-        admin:"https://vigia-sio1.onrender.com/admin",
+      return json(200,{ok:true,version:"400.30UI",supabase:!!(SB&&KEY),
         cliente:"https://vigia-sio1.onrender.com/cliente",
         movil:"https://vigia-proyecto-1.onrender.com/",
         mensajesDelAdmin:mensajes.length,
@@ -467,7 +426,7 @@ const server=http.createServer(async(req,res)=>{
       const q=url.pathname.endsWith("buscar")
         ?`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=do&q=${encodeURIComponent(url.searchParams.get("q")||"")}`
         :`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${url.searchParams.get("lat")}&lon=${url.searchParams.get("lon")}`;
-      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/400.28UI"}});
+      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/400.30UI"}});
       const d=await r.json().catch(()=>null);
       if(Array.isArray(d))return json(200,d.map(x=>({lat:+x.lat,lon:+x.lon,direccion:x.display_name,nombre:(x.display_name||"").split(",")[0]})));
       return json(200,{direccion:d&&d.display_name||""});
