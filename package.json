@@ -1,11 +1,12 @@
 {
-  "name": "vigia-mobile",
-  "version": "400.14",
+  "name": "vigia-app",
+  "version": "400.20.0",
   "private": true,
+  "description": "VIGIA control legal de obra",
   "engines": {
     "node": ">=18"
   },
   "scripts": {
-    "start": "node 2-backend/server.js"
+    "start": "node 02-backend/server.js"
   }
 }
