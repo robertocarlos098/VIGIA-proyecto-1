@@ -9,6 +9,5 @@ services:
     envVars:
       - key: ADMIN_API_URL
         value: https://vigia-proyecto-1.onrender.com
-        value: https://vigia-sio1.onrender.com
       - key: NODE_VERSION
         value: "20"
