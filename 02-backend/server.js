@@ -214,6 +214,24 @@ async function enviarPushAdmin(aviso){
     }
   }catch(e){console.error("push admin",e.message)}
 }
+
+async function espejoDocumento(v,ownerId,correo,origen){
+  try{
+    if(!v||!v.id)return;
+    let proyectoId=v.projectId||"";
+    if(!proyectoId&&(v.project||v.obra)){
+      const filas=await sb("vigia_records","GET",`?collection=eq.projects&owner_id=eq.${encodeURIComponent(ownerId)}&select=id,data`).catch(()=>[]);
+      const f=(filas||[]).find(x=>x.data&&x.data.name===(v.project||v.obra));
+      if(f)proyectoId=f.id;
+    }
+    const tipo=String(v.tipo||v.type||"").toUpperCase();
+    let type=tipo.includes("FOTO")?"Foto":(tipo.includes("NO CONFORMIDAD")||tipo.includes("INCIDENCIA"))?"Incidencia":"Bitácora";
+    if(origen==="noconformidades")type="Incidencia";
+    if(origen==="inventario"){const reg=String(v.registro||"").toLowerCase();type=reg.includes("herramienta")?"Herramienta":reg.includes("equipo")?"Equipo":"Almacén";}
+    if(origen==="gpspin"){await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"nexgile_gps",id:v.id,owner_id:ownerId,data:{...v,ownerId}});return;}
+    await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"nexgile_documents",id:v.id,owner_id:ownerId,data:{...v,name:v.title||v.name||"Entrada de bitácora",type,status:v.estado||v.status||"",project:proyectoId||v.project||"",projectName:v.project||"",date:v.fecha||v.date||new Date().toISOString(),ownerId,ownerCorreo:String(correo||"").toLowerCase()}});
+  }catch(e){}
+}
 async function accion(req,action,args){
   const yo=sesion(req);
   if(action==="auth.register"||action==="auth.login"){
@@ -266,7 +284,9 @@ async function accion(req,action,args){
         const vistos=new Set(registros.map(r=>String(r.id)));
         for(const m of await mensajesDelAdmin())if(!vistos.has(String(m.id)))registros.push(m);
       }
-      return{records:registros};
+      if(col==="projects"){for(const r of registros.slice(0,200))await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"nexgile_projects",id:r.id,owner_id:r.owner_id||yo.id,data:{...r.value,id:r.id,ownerId:r.owner_id||yo.id,ownerCorreo:String(yo.correo||"").toLowerCase()}}).catch(()=>{});}
+       if(["bitacora","inventario","noconformidades","gpspin"].includes(col)){for(const r of registros.slice(0,200))await espejoDocumento({...r.value,id:r.id},r.owner_id||yo.id,yo.correo,col);}
+       return{records:registros};
     }
     if(action==="records.create"){
       if(col==="projects"&&!esAdmin(yo)){
@@ -284,6 +304,7 @@ async function accion(req,action,args){
       if(yaExiste&&yaExiste.owner_id!==yo.id&&!esAdmin(yo))throw new Error("Ese registro pertenece a otra cuenta.");
       await sb("vigia_records","POST","?on_conflict=collection,id",{collection:col,id,owner_id:yaExiste?yaExiste.owner_id:yo.id,data:{...args.value,id,ownerId:yaExiste?yaExiste.owner_id:yo.id}});
       if(col==="projects")await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"nexgile_projects",id,owner_id:yo.id,data:{...args.value,id,ownerId:yo.id,ownerCorreo:String(yo.correo||"").toLowerCase()}}).catch(()=>{});
+      if(["bitacora","inventario","noconformidades","gpspin"].includes(col))await espejoDocumento({...args.value,id},yo.id,yo.correo,col);
       if(col==="notificaciones")enviarPushAdmin({...args.value,id});
       return{id};
     }
@@ -293,12 +314,15 @@ async function accion(req,action,args){
       if(previo&&previo.owner_id!==yo.id&&!esAdmin(yo))throw new Error("Ese registro pertenece a otra cuenta.");
       await sb("vigia_records","POST","?on_conflict=collection,id",{collection:col,id:args.id,owner_id:previo?previo.owner_id:yo.id,data:{...args.value,id:args.id,ownerId:previo?previo.owner_id:yo.id,ownerCorreo:String(yo.correo||"").toLowerCase()}});
       if(col==="projects")await sb("vigia_records","POST","?on_conflict=collection,id",{collection:"nexgile_projects",id:args.id,owner_id:previo?previo.owner_id:yo.id,data:{...args.value,id:args.id,ownerId:previo?previo.owner_id:yo.id,ownerCorreo:String(yo.correo||"").toLowerCase()}}).catch(()=>{});
+      if(["bitacora","inventario","noconformidades","gpspin"].includes(col))await espejoDocumento({...args.value,id:args.id},previo?previo.owner_id:yo.id,yo.correo,col);
       return{id:args.id};
     }
     if(action==="records.delete"){
       const filtro=esAdmin(yo)?"":`&owner_id=eq.${encodeURIComponent(yo.id)}`;
       const borrados=await sb("vigia_records","DELETE",`?collection=eq.${encodeURIComponent(col)}&id=eq.${encodeURIComponent(args.id)}${filtro}`);
       if(col==="projects")await sb("vigia_records","DELETE",`?collection=eq.nexgile_projects&id=eq.${encodeURIComponent(args.id)}${filtro}`).catch(()=>{});
+      if(["bitacora","inventario","noconformidades"].includes(col))await sb("vigia_records","DELETE",`?collection=eq.nexgile_documents&id=eq.${encodeURIComponent(args.id)}${filtro}`).catch(()=>{});
+      if(col==="gpspin")await sb("vigia_records","DELETE",`?collection=eq.nexgile_gps&id=eq.${encodeURIComponent(args.id)}${filtro}`).catch(()=>{});
       return{ok:true,borrados:Array.isArray(borrados)?borrados.length:0};
     }
   }
@@ -439,7 +463,7 @@ const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,"http://x");
   const json=(code,obj)=>{res.writeHead(code,{"content-type":"application/json"});res.end(JSON.stringify(obj))};
   try{
-    if(url.pathname==="/health")return json(200,{ok:true,version:"400.33UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
+    if(url.pathname==="/health")return json(200,{ok:true,version:"400.35UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
 
     if(url.pathname==="/api/admin/estado"&&req.method==="GET"){
       const yo=sesion(req);
@@ -447,12 +471,12 @@ const server=http.createServer(async(req,res)=>{
       const usuarios=await sb("vigia_users","GET","?select=id,correo,rol,plan");
       const regs=await sb("vigia_records","GET","?select=collection");
       const porColeccion={};regs.forEach(r=>porColeccion[r.collection]=(porColeccion[r.collection]||0)+1);
-      return json(200,{ok:true,version:"400.33UI",usuarios:usuarios.length,
+      return json(200,{ok:true,version:"400.35UI",usuarios:usuarios.length,
         administradores:usuarios.filter(u=>esAdmin(u)).length,registros:porColeccion});
     }
     if(url.pathname==="/api/comunicacion"&&req.method==="GET"){
       const mensajes=await mensajesDelAdmin();
-      return json(200,{ok:true,version:"400.33UI",supabase:!!(SB&&KEY),
+      return json(200,{ok:true,version:"400.35UI",supabase:!!(SB&&KEY),
         admin:"https://vigia-sio1.onrender.com/admin",
         cliente:"https://vigia-sio1.onrender.com/cliente",
         movil:"https://vigia-proyecto-1.onrender.com/",
@@ -473,7 +497,7 @@ const server=http.createServer(async(req,res)=>{
       const q=url.pathname.endsWith("buscar")
         ?`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=do&q=${encodeURIComponent(url.searchParams.get("q")||"")}`
         :`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${url.searchParams.get("lat")}&lon=${url.searchParams.get("lon")}`;
-      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/400.33UI"}});
+      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/400.35UI"}});
       const d=await r.json().catch(()=>null);
       if(Array.isArray(d))return json(200,d.map(x=>({lat:+x.lat,lon:+x.lon,direccion:x.display_name,nombre:(x.display_name||"").split(",")[0]})));
       return json(200,{direccion:d&&d.display_name||""});

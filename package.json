@@ -1,6 +1,6 @@
 {
   "name": "vigia-app",
-  "version": "400.33.0",
+  "version": "400.35.0",
   "private": true,
   "description": "VIGIA control legal de obra",
   "engines": {
