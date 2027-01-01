@@ -4,7 +4,7 @@
 const http = require("http");
 const https = require("https");
 
-const PRIMARIO = (process.env.ADMIN_API_URL || "https://vigia-proyecto-1.onrender.com").replace(/\/$/, "");
+const PRIMARIO = (process.env.ADMIN_API_URL || "https://vigia-sio1.onrender.com").replace(/\/$/, "");
 
 function reenviar(base, req, cuerpo) {
   return new Promise((resolve, reject) => {
