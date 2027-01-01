@@ -1,9 +1,9 @@
 # VIGIA - Control legal de obra
 
-Version 400.25UI.
+Version 400.26UI.
 
 ## Estructura
-- `01-frontend/publica/` - App movil 400.25UI: index.html, manifest, sw.js e icono
+- `01-frontend/publica/` - App movil 400.26UI: index.html, manifest, sw.js e icono
 - `02-backend/server.js` - Backend real de la movil, sin dependencias: sirve la app y atiende `/health`, `/actions`, `/auth/providers`, `/auth/google`, `/auth/google/callback`, `/api/admin/estado` y `/api/gps/`
 - `03-api/` - Nota de rutas; la API vive en `02-backend/server.js`, no hay proxy a sio1
 - `04-configuracion/` - Variables de entorno de este servicio
@@ -16,4 +16,4 @@ El admin vive en vigia-sio1. Esta movil se comunica con el admin por Supabase co
 - Build Command: `yarn install` o vacio, Node sin dependencias
 - Start Command: `node 02-backend/server.js`
 - Environment: las mismas llaves que ya tiene vigia-proyecto-1. No se necesita ADMIN_API_URL.
-- Prueba: `/health` debe responder version 400.25UI con supabase, google, push y admin.
+- Prueba: `/health` debe responder version 400.26UI con supabase, google, push y admin.

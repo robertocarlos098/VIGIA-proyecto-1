@@ -224,7 +224,10 @@ async function accion(req,action,args){
     const filas=await sb("vigia_records","GET",`?collection=eq.projects&id=eq.${encodeURIComponent(args.id||"")}&select=data`);
     const obra=filas[0]&&filas[0].data;
     if(!obra||obra.clienteToken!==(args.token||args.t))throw new Error("Link de cliente no válido.");
-    return{obra};
+    const filasBit=await sb("vigia_records","GET","?collection=eq.bitacora&select=data,owner_id").catch(()=>[]);
+    const entradas=(filasBit||[]).map(r=>r.data).filter(e=>e&&e.project===obra.name&&(!obra.ownerId||!e.ownerId||e.ownerId===obra.ownerId)).sort((a,b)=>String(b.fecha||"").localeCompare(String(a.fecha||""))).slice(0,12);
+    const{clienteToken,...publica}=obra;
+    return{obra:publica,project:publica,entradas};
   }
   if(action==="recuperacion.solicitar"){
     const correo=String(args.correo||"").trim().toLowerCase();
@@ -400,7 +403,7 @@ const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,"http://x");
   const json=(code,obj)=>{res.writeHead(code,{"content-type":"application/json"});res.end(JSON.stringify(obj))};
   try{
-    if(url.pathname==="/health")return json(200,{ok:true,version:"400.25UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
+    if(url.pathname==="/health")return json(200,{ok:true,version:"400.26UI",supabase:!!(SB&&KEY),google:!!(GOOGLE_ID&&GOOGLE_SECRET),push:!!(VAPID_PUB&&VAPID_PRIV),admin:ADMIN_EMAILS.size>0});
 
     if(url.pathname==="/api/admin/estado"&&req.method==="GET"){
       const yo=sesion(req);
@@ -408,7 +411,7 @@ const server=http.createServer(async(req,res)=>{
       const usuarios=await sb("vigia_users","GET","?select=id,correo,rol,plan");
       const regs=await sb("vigia_records","GET","?select=collection");
       const porColeccion={};regs.forEach(r=>porColeccion[r.collection]=(porColeccion[r.collection]||0)+1);
-      return json(200,{ok:true,version:"400.25UI",usuarios:usuarios.length,
+      return json(200,{ok:true,version:"400.26UI",usuarios:usuarios.length,
         administradores:usuarios.filter(u=>esAdmin(u)).length,registros:porColeccion});
     }
     if(url.pathname==="/auth/providers"&&req.method==="GET")return json(200,{google:!!(GOOGLE_ID&&GOOGLE_SECRET),apple:false});
@@ -424,7 +427,7 @@ const server=http.createServer(async(req,res)=>{
       const q=url.pathname.endsWith("buscar")
         ?`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=do&q=${encodeURIComponent(url.searchParams.get("q")||"")}`
         :`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${url.searchParams.get("lat")}&lon=${url.searchParams.get("lon")}`;
-      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/400.25UI"}});
+      const r=await fetch(q,{headers:{"user-agent":"VIGIA-Mobile/400.26UI"}});
       const d=await r.json().catch(()=>null);
       if(Array.isArray(d))return json(200,d.map(x=>({lat:+x.lat,lon:+x.lon,direccion:x.display_name,nombre:(x.display_name||"").split(",")[0]})));
       return json(200,{direccion:d&&d.display_name||""});

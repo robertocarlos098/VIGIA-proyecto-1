@@ -1,4 +1,4 @@
-// VIGIA 400.25UI - sin cache de HTML ni de API: evita mezclar version vieja con nueva.
+// VIGIA 400.26UI - sin cache de HTML ni de API: evita mezclar version vieja con nueva.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k)))).then(() => self.clients.claim()));
