@@ -1,4 +1,4 @@
-// VIGIA 400.20UI - servidor minimo, sin dependencias.
+// VIGIA 400.23UI - servidor minimo, sin dependencias.
 // Sirve 01-frontend y conecta con el admin existente via 03-api.
 // Las claves viven solo en variables de entorno de Render, nunca aqui.
 const http = require("http");
@@ -20,7 +20,7 @@ const servidor = http.createServer((req, res) => {
 
   if (url === "/health") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ ok: true, app: "VIGIA", version: "400.20UI" }));
+    return res.end(JSON.stringify({ ok: true, app: "VIGIA", version: "400.23UI" }));
   }
   if (esRutaAdmin(req.url)) {
     const partes = []; let total = 0;
@@ -41,4 +41,4 @@ const servidor = http.createServer((req, res) => {
     "cache-control": (ext === ".html" || nombre === "sw.js") ? "no-store" : "public, max-age=86400" });
   fs.createReadStream(archivo).pipe(res);
 });
-servidor.listen(PUERTO, () => console.log("VIGIA 400.20UI en puerto " + PUERTO));
+servidor.listen(PUERTO, () => console.log("VIGIA 400.23UI en puerto " + PUERTO));

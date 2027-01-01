@@ -6,7 +6,6 @@ En Render se cargan en **Environment**, nunca en el codigo ni en GitHub.
 | Variable | Donde va | Para que |
 | --- | --- | --- |
 | ADMIN_API_URL | Este servicio | Tu admin/backend actual. Todo `actions`, `auth/` y `api/` va ahi |
-| ADMIN_API_URL_FALLBACK | Este servicio | Solo respaldo de lecturas GET |
 | SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY | Solo tu admin actual | Base de datos y fotos |
 | VIGIA_SECRET | Solo tu admin actual | Sesiones |
 | GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET | Solo tu admin actual | Entrar con Google |

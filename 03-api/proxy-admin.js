@@ -5,7 +5,6 @@ const http = require("http");
 const https = require("https");
 
 const PRIMARIO = (process.env.ADMIN_API_URL || "https://vigia-proyecto-1.onrender.com").replace(/\/$/, "");
-const RESPALDO = (process.env.ADMIN_API_URL_FALLBACK || "https://vigia-sio1.onrender.com").replace(/\/$/, "");
 
 function reenviar(base, req, cuerpo) {
   return new Promise((resolve, reject) => {
@@ -28,11 +27,8 @@ function reenviar(base, req, cuerpo) {
 
 async function proxyAdmin(req, res, cuerpo) {
   try {
-    let r = await reenviar(PRIMARIO, req, cuerpo);
-    // Respaldo solo en lecturas (GET): un POST de pago o de guardado nunca se repite.
-    if (req.method === "GET" && [404, 502, 503].includes(r.estado) && RESPALDO !== PRIMARIO) {
-      try { const r2 = await reenviar(RESPALDO, req, cuerpo); if (r2.estado < 500) r = r2; } catch (_) {}
-    }
+    // Un solo admin: nunca se reenvia a otro backend, para no partir los datos.
+    const r = await reenviar(PRIMARIO, req, cuerpo);
     const cab = { ...r.cabeceras };
     delete cab["transfer-encoding"]; delete cab["content-length"]; delete cab["content-encoding"];
     res.writeHead(r.estado, cab);
