@@ -1,13 +1,11 @@
 services:
   - type: web
-    name: vigia-app
+    name: vigia-proyecto-1
     runtime: node
     plan: free
     buildCommand: echo "Sin build: Node puro, sin dependencias"
     startCommand: node 02-backend/server.js
     healthCheckPath: /health
     envVars:
-      - key: ADMIN_API_URL
-        value: https://vigia-sio1.onrender.com
       - key: NODE_VERSION
         value: "20"

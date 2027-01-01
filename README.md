@@ -1,30 +1,19 @@
 # VIGIA - Control legal de obra
 
-Version 400.25UI, reorganizada sin eliminar ni duplicar funcionalidad.
+Version 400.25UI.
 
 ## Estructura
-- `01-frontend/publica/` - Area publica/clientes: tu index.html intacto + manifest, sw.js e icono
-- `02-backend/server.js` - Servidor Node sin dependencias: sirve la app y la ruta /instalar
-- `03-api/` - Puente con tu admin YA existente: reenvia actions, auth/ y api/ tal cual
-- `04-configuracion/` - Que variable va en que servicio
-- `05-contenido/` - Textos nuevos; las vistas siguen dentro del index.html intacto
-- `.env.example` - Nombres de variables, sin claves reales
-- `render.yaml` / `Procfile` - Despliegue listo
+- `01-frontend/publica/` - App movil 400.25UI: index.html, manifest, sw.js e icono
+- `02-backend/server.js` - Backend real de la movil, sin dependencias: sirve la app y atiende `/health`, `/actions`, `/auth/providers`, `/auth/google`, `/auth/google/callback`, `/api/admin/estado` y `/api/gps/`
+- `03-api/` - Nota de rutas; la API vive en `02-backend/server.js`, no hay proxy a sio1
+- `04-configuracion/` - Variables de entorno de este servicio
+- `05-contenido/` - Textos nuevos; las vistas siguen dentro del index.html
 
-## Admin y pagos
-No se creo admin nuevo. El frontend sigue llamando en relativo a `actions`,
-`auth/` y `api/`, y 03-api lo entrega a ADMIN_API_URL (tu backend actual),
-conservando token de sesion. Planes, tarjeta y PayPal (`planes.checkout`,
-`planes.capture`) viajan por ese mismo camino, sin cambios. Un POST nunca se
-reintenta contra el respaldo, para no duplicar un pago ni un guardado.
+## Admin
+El admin vive en vigia-sio1. Esta movil se comunica con el admin por Supabase compartido y por `/api/admin/estado` con CORS para vigia-sio1. Google, login, sesiones, push y pagos PayPal/tarjeta los atiende este backend en vigia-proyecto-1, igual que antes.
 
-## Subir a GitHub
-1. Descomprime el ZIP.
-2. Sube el CONTENIDO (01-frontend, 02-backend, ...), no una carpeta dentro de otra.
-3. Confirma que en la raiz del repo se ven package.json y render.yaml.
-
-## Desplegar en Render
-1. New > Blueprint y elige el repo (lee render.yaml), o New > Web Service manual:
-   Build Command vacio y Start Command `node 02-backend/server.js`.
-2. En Environment deja ADMIN_API_URL apuntando a tu admin actual.
-3. Deploy y abre /health: debe responder {"ok":true,...400.25UI}.
+## Render
+- Build Command: `yarn install` o vacio, Node sin dependencias
+- Start Command: `node 02-backend/server.js`
+- Environment: las mismas llaves que ya tiene vigia-proyecto-1. No se necesita ADMIN_API_URL.
+- Prueba: `/health` debe responder version 400.25UI con supabase, google, push y admin.
